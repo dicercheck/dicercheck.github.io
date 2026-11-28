@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>dicercheck</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:system-ui,Arial;background:#0f172a;color:#e2e8f0;display:flex;min-height:100vh;margin:0;align-items:center;justify-content:center;padding:16px}
+.card{background:#1e293b;padding:26px;border-radius:16px;width:min(94vw,460px);box-shadow:0 10px 30px rgba(0,0,0,.4)}
+h1{margin:0 0 6px;font-size:22px}
+.sub{color:#94a3b8;font-size:13px;margin:0 0 18px}
+label{font-size:13px;color:#cbd5e1;display:block;margin-top:12px;margin-bottom:4px}
+input{width:100%;padding:12px;border-radius:10px;border:1px solid #334155;background:#0f172a;color:#e2e8f0;font-size:15px}
+button{width:100%;padding:12px;border:0;border-radius:10px;background:#3b82f6;color:#fff;font-size:16px;cursor:pointer;margin-top:14px}
+button:disabled{opacity:.6}
+.muted{background:#334155}
+.out{background:#0f172a;padding:14px;border-radius:10px;margin-top:14px;display:none;word-break:break-all}
+a{color:#60a5fa}
+.row{display:flex;gap:8px;align-items:center}
+.ok{color:#4ade80;font-size:12px}
+.note{color:#fbbf24;font-size:12px;margin-top:8px}
+</style>
+</head>
+<body>
+<div class="card">
+<h1>رفع ملف</h1>
+<p class="sub">يرفع الملف إلى GitHub ويعطيك رابطاً على نفس الموقع.</p>
+
+<label>توكن GitHub <span id="tokstate" class="ok"></span></label>
+<input id="tok" type="password" placeholder="ghp_... أو github_pat_...">
+<button id="savetok" class="muted">حفظ التوكن في المتصفح</button>
+
+<label>الملف</label>
+<input id="file" type="file">
+<button id="btn">رفع</button>
+
+<div class="out" id="out"></div>
+</div>
+
+<script>
+var OWNER="dicercheck", REPO="dicercheck.github.io", BASE="https://"+REPO;
+var tokEl=document.getElementById("tok");
+var saved=localStorage.getItem("gh_token")||"";
+if(saved){tokEl.value=saved;document.getElementById("tokstate").textContent="(محفوظ)";}
+
+document.getElementById("savetok").onclick=function(){
+  localStorage.setItem("gh_token",tokEl.value.trim());
+  document.getElementById("tokstate").textContent="(محفوظ)";
+};
+
+function toB64(buf){
+  var bytes=new Uint8Array(buf),bin="",chunk=0x8000;
+  for(var i=0;i<bytes.length;i+=chunk){bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+chunk));}
+  return btoa(bin);
+}
+
+document.getElementById("btn").onclick=async function(){
+  var btn=this;
+  var token=(tokEl.value||"").trim();
+  var f=document.getElementById("file").files[0];
+  var out=document.getElementById("out");
+  if(!token){alert("حط توكن GitHub أولاً");return;}
+  if(!f){alert("اختر ملف");return;}
+  if(f.name==="index.html"){alert("لا تستخدم اسم index.html");return;}
+  if(f.size>45*1024*1024){alert("الملف كبير (الحد ~45 ميجا بهذه الطريقة)");return;}
+  btn.disabled=true;btn.textContent="جاري الرفع...";
+  out.style.display="none";
+  try{
+    var buf=await f.arrayBuffer();
+    var content=toB64(buf);
+    var path=f.name;
+    var api="https://api.github.com/repos/"+OWNER+"/"+REPO+"/contents/"+encodeURIComponent(path);
+    var headers={"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json"};
+    var sha=null;
+    var g=await fetch(api,{headers:headers});
+    if(g.status===200){var gj=await g.json();sha=gj.sha;}
+    var body={message:"upload "+path,content:content};
+    if(sha)body.sha=sha;
+    var r=await fetch(api,{method:"PUT",headers:headers,body:JSON.stringify(body)});
+    if(!r.ok){
+      var e=await r.text();
+      if(r.status===401)alert("التوكن غير صحيح أو منتهي");
+      else if(r.status===404)alert("التوكن ما له صلاحية على هذا الريبو");
+      else alert("فشل الرفع ("+r.status+")");
+      console.log(e);
+    }else{
+      var link=BASE+"/"+encodeURIComponent(path);
+      out.style.display="block";
+      out.innerHTML='الرابط:<br><a href="'+link+'">'+link+'</a>'
+        +'<button class="muted" onclick="navigator.clipboard.writeText(\''+link+'\')">نسخ الرابط</button>'
+        +'<div class="note">ملاحظة: بعد الرفع انتظر ~دقيقة لين يشتغل الرابط (GitHub يحدّث الموقع).</div>';
+    }
+  }catch(err){alert("خطأ: "+err.message);}
+  btn.disabled=false;btn.textContent="رفع";
+};
+</script>
+</body>
+</html>
